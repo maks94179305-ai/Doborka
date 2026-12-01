@@ -2,6 +2,7 @@
 """Ensure Android project has Kotlin for Capacitor 9 plugins."""
 from pathlib import Path
 
+KOTLIN = "2.0.21"
 root = Path("android")
 if not root.is_dir():
     raise SystemExit("android/ missing")
@@ -10,33 +11,34 @@ var = root / "variables.gradle"
 if var.exists():
     t = var.read_text()
     if "kotlinVersion" not in t and "kotlin_version" not in t:
-        # insert inside ext { }
         if "ext {" in t:
-            t = t.replace("ext {", "ext {\n    kotlinVersion = '2.0.21'", 1)
+            t = t.replace("ext {", f"ext {{\n    kotlinVersion = '{KOTLIN}'", 1)
         else:
-            t = t.rstrip() + "\n\next {\n    kotlinVersion = '2.0.21'\n}\n"
+            t = t.rstrip() + f"\n\next {{\n    kotlinVersion = '{KOTLIN}'\n}}\n"
         var.write_text(t)
         print("variables.gradle: kotlinVersion added")
     else:
         print("variables.gradle: kotlin already")
 else:
-    var.write_text("ext {\n    minSdkVersion = 23\n    compileSdkVersion = 35\n    targetSdkVersion = 35\n    kotlinVersion = '2.0.21'\n}\n")
+    var.write_text(
+        "ext {\n"
+        "    minSdkVersion = 23\n"
+        "    compileSdkVersion = 35\n"
+        "    targetSdkVersion = 35\n"
+        f"    kotlinVersion = '{KOTLIN}'\n"
+        "}\n"
+    )
     print("variables.gradle created")
 
 bg = root / "build.gradle"
 t = bg.read_text()
 if "kotlin-gradle-plugin" not in t:
-    # Classic Capacitor root build.gradle with buildscript { dependencies { } }
+    line = f'        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:{KOTLIN}"'
     if "buildscript" in t and "dependencies {" in t:
-        t = t.replace(
-            "dependencies {",
-            "dependencies {\n        classpath \"org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion\"",
-            1,
-        )
+        t = t.replace("dependencies {", "dependencies {\n" + line, 1)
         bg.write_text(t)
         print("build.gradle: kotlin classpath added")
     else:
-        # Plugin DSL style — add to plugins block or inject buildscript
         inject = (
             "buildscript {\n"
             "    repositories {\n"
@@ -44,7 +46,7 @@ if "kotlin-gradle-plugin" not in t:
             "        mavenCentral()\n"
             "    }\n"
             "    dependencies {\n"
-            "        classpath \"org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21\"\n"
+            f'        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:{KOTLIN}"\n'
             "    }\n"
             "}\n\n"
         )
