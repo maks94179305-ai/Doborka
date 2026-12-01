@@ -8,12 +8,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Apply path commit fix
+      - name: Archive swipe-back
         run: |
           set -e
           git config user.name "maks94179305-ai"
           git config user.email "maks94179305@gmail.com"
-          python3 scripts/apply-path-commit.py
-          git add src/components/drawing-editor.tsx
-          git commit -m "Fix: freehand curves persist after drawing next one" || echo nochange
+          python3 scripts/apply-archive-swipe.py
+          git add src/components/archive-view.tsx
+          git commit -m "Archive: swipe-back closes folders and previews" || echo nochange
           git push
