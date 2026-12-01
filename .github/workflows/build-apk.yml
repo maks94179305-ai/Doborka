@@ -36,6 +36,7 @@ jobs:
           npx cap init Doborka com.example.doborka --web-dir "$WEBDIR"
           npx cap add android
           python3 scripts/make-icons.py
+          python3 scripts/fix-android-kotlin.py
           npx cap sync android
       - name: Build APK
         working-directory: android
