@@ -4,6 +4,7 @@ import { Archive, Boxes, LayoutGrid, Ruler, Settings2 } from "lucide-react";
 import { useWorkspace } from "@/lib/store";
 import { useTeamSync } from "@/lib/team-sync";
 import { APP_ICON } from "@/lib/phone-assets";
+import { installEdgeSwipeBack } from "@/lib/back-gesture";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -68,6 +69,8 @@ export function AppShell() {
     };
     void Promise.resolve(useWorkspace.persist.rehydrate()).finally(finish);
   }, [markReady]);
+
+  useEffect(() => installEdgeSwipeBack(document), []);
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground" style={{ paddingTop: "max(env(safe-area-inset-top), 28px)" }}>
