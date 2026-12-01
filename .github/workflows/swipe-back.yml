@@ -1,0 +1,68 @@
+name: swipe-back
+"on":
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive back handlers
+        run: |
+          set -e
+          git config user.name "maks94179305-ai"
+          git config user.email "maks94179305@gmail.com"
+          python3 << 'PY'
+          from pathlib import Path
+          p = Path("src/components/archive-view.tsx")
+          s = p.read_text()
+          if "pushBackHandler" in s:
+              print("already")
+          else:
+              s = s.replace(
+                  'import { unpublishHistory } from "@/lib/team-sync";',
+                  'import { pushBackHandler } from "@/lib/back-gesture";\nimport { unpublishHistory } from "@/lib/team-sync";',
+                  1,
+              )
+              marker = '  const [openSub, setOpenSub] = useState<null | "cutting" | "scheme">(null);'
+              effects = '''
+  useEffect(() => {
+    if (!openSub) return;
+    return pushBackHandler(() => {
+      setOpenSub(null);
+      return true;
+    });
+  }, [openSub]);
+  useEffect(() => {
+    if (!openFolder) return;
+    return pushBackHandler(() => {
+      if (openSub) {
+        setOpenSub(null);
+        return true;
+      }
+      setOpenFolder(null);
+      setPicked([]);
+      return true;
+    });
+  }, [openFolder, openSub]);
+'''
+              if marker not in s:
+                  raise SystemExit("openSub missing")
+              s = s.replace(marker, marker + effects, 1)
+              idx = s.find("function SchemeZoom")
+              ret = s.find("return (", idx)
+              if idx > 0 and ret > idx and "onClose(); return true" not in s[idx:ret]:
+                  s = s[:ret] + "  useEffect(() => pushBackHandler(() => { onClose(); return true; }), [onClose]);\n  " + s[ret:]
+              p.write_text(s)
+              print("archive ok")
+          sh = Path("src/components/app-shell.tsx").read_text()
+          assert "installEdgeSwipeBack" in sh, "shell missing gesture"
+          assert Path("src/lib/back-gesture.ts").exists()
+          sd = Path("src/components/scheme-draw-dialog.tsx").read_text()
+          assert "pushBackHandler" in sd
+          print("checks ok")
+          PY
+          git add src/components/archive-view.tsx
+          git commit -m "Archive: swipe-back closes folders and previews" || echo nochange
+          git push
