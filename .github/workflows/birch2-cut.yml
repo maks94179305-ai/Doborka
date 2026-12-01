@@ -8,12 +8,186 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Messenger schemes only
+      - name: Swipe back gesture
         run: |
           set -e
           git config user.name "maks94179305-ai"
           git config user.email "maks94179305@gmail.com"
-          python3 scripts/apply-share-schemes-only.py
-          git add src/components/plan-view.tsx
-          git commit -m "Plan tab share: messenger only schemes" || echo nochange
+          python3 << 'PY'
+          from pathlib import Path
+          Path("src/lib/back-gesture.ts").write_text(r'''/** Left-edge swipe → app "back", like the system gesture. */
+
+type BackHandler = () => boolean;
+
+const stack: BackHandler[] = [];
+
+export function pushBackHandler(handler: BackHandler): () => void {
+  stack.push(handler);
+  return () => {
+    const i = stack.lastIndexOf(handler);
+    if (i >= 0) stack.splice(i, 1);
+  };
+}
+
+export function goBack(): boolean {
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    try {
+      if (stack[i]!()) return true;
+    } catch {
+      /* ignore */
+    }
+  }
+  if (typeof window !== "undefined" && window.history.length > 1) {
+    window.history.back();
+    return true;
+  }
+  return false;
+}
+
+const EDGE_PX = 28;
+const THRESHOLD_PX = 72;
+const MAX_VERTICAL_RATIO = 0.75;
+
+export function installEdgeSwipeBack(root: HTMLElement | Document = document): () => void {
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+  let moved = false;
+
+  const onStart = (e: TouchEvent) => {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    const t = e.touches[0]!;
+    if (t.clientX > EDGE_PX + (window.visualViewport?.offsetLeft ?? 0)) { tracking = false; return; }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.("[data-no-swipe-back]")) { tracking = false; return; }
+    startX = t.clientX;
+    startY = t.clientY;
+    tracking = true;
+    moved = false;
+  };
+
+  const onMove = (e: TouchEvent) => {
+    if (!tracking || e.touches.length !== 1) return;
+    const t = e.touches[0]!;
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    if (Math.abs(dx) > 12 || Math.abs(dy) > 12) moved = true;
+    if (moved && dx > 24 && Math.abs(dy) < Math.abs(dx) * MAX_VERTICAL_RATIO) {
+      if (e.cancelable) e.preventDefault();
+    }
+  };
+
+  const onEnd = (e: TouchEvent) => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches[0];
+    if (!t || !moved) return;
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    if (dx >= THRESHOLD_PX && Math.abs(dy) <= Math.abs(dx) * MAX_VERTICAL_RATIO) {
+      goBack();
+    }
+  };
+
+  const onCancel = () => { tracking = false; };
+  const opts: AddEventListenerOptions = { capture: true, passive: false };
+  root.addEventListener("touchstart", onStart as EventListener, opts);
+  root.addEventListener("touchmove", onMove as EventListener, opts);
+  root.addEventListener("touchend", onEnd as EventListener, opts);
+  root.addEventListener("touchcancel", onCancel as EventListener, opts);
+  return () => {
+    root.removeEventListener("touchstart", onStart as EventListener, opts);
+    root.removeEventListener("touchmove", onMove as EventListener, opts);
+    root.removeEventListener("touchend", onEnd as EventListener, opts);
+    root.removeEventListener("touchcancel", onCancel as EventListener, opts);
+  };
+}
+''')
+          print("back-gesture written")
+          p = Path("src/components/app-shell.tsx")
+          s = p.read_text()
+          if "installEdgeSwipeBack" not in s:
+              s = s.replace('import { cn } from "@/lib/utils";', 'import { installEdgeSwipeBack } from "@/lib/back-gesture";\nimport { cn } from "@/lib/utils";', 1)
+              needle = """  useEffect(() => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      document.documentElement.classList.add("app-ready");
+      markReady();
+    };
+    void Promise.resolve(useWorkspace.persist.rehydrate()).finally(finish);
+  }, [markReady]);
+"""
+              s = s.replace(needle, needle + "\n  useEffect(() => installEdgeSwipeBack(document), []);\n", 1)
+              p.write_text(s)
+              print("app-shell ok")
+          p = Path("src/components/archive-view.tsx")
+          s = p.read_text()
+          if "pushBackHandler" not in s:
+              s = s.replace('import { unpublishHistory } from "@/lib/team-sync";', 'import { pushBackHandler } from "@/lib/back-gesture";\nimport { unpublishHistory } from "@/lib/team-sync";', 1)
+              marker = '  const [openSub, setOpenSub] = useState<null | "cutting" | "scheme">(null);'
+              effects = """
+  useEffect(() => {
+    if (!openSub) return;
+    return pushBackHandler(() => {
+      setOpenSub(null);
+      return true;
+    });
+  }, [openSub]);
+  useEffect(() => {
+    if (!openFolder) return;
+    return pushBackHandler(() => {
+      if (openSub) {
+        setOpenSub(null);
+        return true;
+      }
+      setOpenFolder(null);
+      setPicked([]);
+      return true;
+    });
+  }, [openFolder, openSub]);
+"""
+              s = s.replace(marker, marker + effects, 1)
+              idx = s.find("function SchemeZoom")
+              ret = s.find("return (", idx)
+              if idx > 0 and ret > idx and "onClose(); return true" not in s[idx:ret]:
+                  s = s[:ret] + "  useEffect(() => pushBackHandler(() => { onClose(); return true; }), [onClose]);\n  " + s[ret:]
+              p.write_text(s)
+              print("archive ok")
+          p = Path("src/components/scheme-draw-dialog.tsx")
+          s = p.read_text()
+          if "pushBackHandler" not in s:
+              s = s.replace('import { DrawingEditor } from "@/components/drawing-editor";', 'import { DrawingEditor } from "@/components/drawing-editor";\nimport { pushBackHandler } from "@/lib/back-gesture";', 1)
+          old2 = """export function SchemeDrawDialog({ open, title, drawing, onOpenChange, onDone }: { open: boolean; title: string; drawing: Drawing; onOpenChange: (open: boolean) => void; onDone: (drawing: Drawing) => void }) {
+  const [local, setLocal] = useState(drawing);
+  useEffect(() => { if (open) setLocal(drawing); }, [open, drawing]);
+  if (!open) return null;
+  function close() { rememberDrawing(local.name || title, local.objects, local.id); onDone(local); onOpenChange(false); }
+  return ("""
+          new2 = """export function SchemeDrawDialog({ open, title, drawing, onOpenChange, onDone }: { open: boolean; title: string; drawing: Drawing; onOpenChange: (open: boolean) => void; onDone: (drawing: Drawing) => void }) {
+  const [local, setLocal] = useState(drawing);
+  useEffect(() => { if (open) setLocal(drawing); }, [open, drawing]);
+  function close() { rememberDrawing(local.name || title, local.objects, local.id); onDone(local); onOpenChange(false); }
+  useEffect(() => {
+    if (!open) return;
+    return pushBackHandler(() => {
+      close();
+      return true;
+    });
+  }, [open, local, title, onDone, onOpenChange]);
+  if (!open) return null;
+  return ("""
+          if old2 in s:
+              s = s.replace(old2, new2, 1)
+              print("scheme dialog ok")
+          elif "pushBackHandler" in s:
+              print("scheme already")
+          else:
+              raise SystemExit("scheme pattern missing")
+          p.write_text(s)
+          print("ALL DONE")
+          PY
+          git add src/lib/back-gesture.ts src/components/app-shell.tsx src/components/archive-view.tsx src/components/scheme-draw-dialog.tsx
+          git commit -m "Edge swipe left-to-right acts as Back" || echo nochange
           git push
