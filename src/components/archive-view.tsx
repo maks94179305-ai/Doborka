@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { deletePhoto, getPhoto } from "@/lib/photos";
 import { shareFiles, shareOrSave } from "@/lib/share-native";
 import { useProject, useWorkspace } from "@/lib/store";
+import { pushBackHandler } from "@/lib/back-gesture";
 import { unpublishHistory } from "@/lib/team-sync";
 
 const sentFmt = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -35,6 +36,7 @@ function SchemeZoom({ src, onClose }: { src: string; onClose: () => void }) {
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
   }
+    useEffect(() => pushBackHandler(() => { onClose(); return true; }), [onClose]);
   return (
     <div className="fixed inset-0 z-[120] flex flex-col bg-[#161618] px-4 py-4 pt-[max(1.25rem,env(safe-area-inset-top))]" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       <div className="flex justify-end"><button type="button" className="rounded-lg bg-[#e8e4d8] px-4 py-2 text-[#141816]" onClick={onClose}>Закрыть</button></div>
@@ -51,6 +53,26 @@ export function ArchiveView() {
   const [picked, setPicked] = useState<string[]>([]);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
   const [openSub, setOpenSub] = useState<null | "cutting" | "scheme">(null);
+  useEffect(() => {
+    if (!openSub) return;
+    return pushBackHandler(() => {
+      setOpenSub(null);
+      return true;
+    });
+  }, [openSub]);
+  useEffect(() => {
+    if (!openFolder) return;
+    return pushBackHandler(() => {
+      if (openSub) {
+        setOpenSub(null);
+        return true;
+      }
+      setOpenFolder(null);
+      setPicked([]);
+      return true;
+    });
+  }, [openFolder, openSub]);
+
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [sharing, setSharing] = useState(false);
